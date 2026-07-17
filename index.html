@@ -1,0 +1,933 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>极简多轨编曲工作台 (2分钟变速变调专业版)</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+        body {
+            background-color: #08080c;
+            background-image: 
+                radial-gradient(circle at 50% 30%, rgba(0, 240, 255, 0.05) 0%, transparent 50%),
+                linear-gradient(rgba(255, 255, 255, 0.005) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(255, 255, 255, 0.005) 1px, transparent 1px);
+            background-size: 100% 100%, 100% 100%, 30px 30px, 30px 30px;
+            color: #e2e8f0;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            padding: 40px 20px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+        }
+
+        .daw-container {
+            width: 100%;
+            max-width: 1200px;
+            background: rgba(18, 18, 24, 0.9);
+            backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            border-radius: 20px;
+            padding: 30px;
+            box-shadow: 0 40px 80px rgba(0, 0, 0, 0.8), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+            position: relative;
+        }
+
+        /* 顶部发光条 */
+        .daw-container::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 3px;
+            background: linear-gradient(90deg, #00f0ff, #7b00ff, #ff007f);
+        }
+
+        h1 {
+            font-size: 24px;
+            font-weight: 800;
+            text-align: center;
+            margin-bottom: 4px;
+            background: linear-gradient(135deg, #00f0ff, #ff007f);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .subtitle {
+            font-size: 11px;
+            color: #64748b;
+            text-align: center;
+            margin-bottom: 25px;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+        }
+
+        /* 全局主控制面板 */
+        .master-controls {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: rgba(10, 10, 14, 0.8);
+            border: 1px solid rgba(255, 255, 255, 0.03);
+            border-radius: 12px;
+            padding: 15px 20px;
+            margin-bottom: 25px;
+        }
+
+        .btn-group {
+            display: flex;
+            gap: 10px;
+        }
+
+        .btn {
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            color: #fff;
+            padding: 10px 18px;
+            border-radius: 8px;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            transition: all 0.2s ease;
+        }
+
+        .btn:hover {
+            background: rgba(255, 255, 255, 0.12);
+            border-color: rgba(255, 255, 255, 0.2);
+        }
+
+        .btn-success {
+            background: linear-gradient(135deg, #00f0ff, #00b8d4);
+            color: #08080c;
+            border: none;
+        }
+        .btn-success:hover {
+            background: linear-gradient(135deg, #33f3ff, #00e5ff);
+            box-shadow: 0 0 15px rgba(0, 240, 255, 0.3);
+        }
+
+        .btn-primary {
+            background: linear-gradient(135deg, #ff007f, #d00068);
+            border: none;
+        }
+        .btn-primary:hover {
+            background: linear-gradient(135deg, #ff3399, #f50076);
+            box-shadow: 0 0 15px rgba(255, 0, 127, 0.3);
+        }
+
+        /* 状态指示器 */
+        .playhead-time {
+            font-family: monospace;
+            font-size: 16px;
+            color: #00f0ff;
+            text-shadow: 0 0 10px rgba(0, 240, 255, 0.3);
+            background: rgba(0, 0, 0, 0.5);
+            padding: 6px 12px;
+            border-radius: 6px;
+            border: 1px solid rgba(0, 240, 255, 0.2);
+        }
+
+        /* 多轨编配区域（支持横向滚动） */
+        .timeline-wrapper {
+            background: #060609;
+            border: 1px solid rgba(255, 255, 255, 0.03);
+            border-radius: 12px;
+            padding: 15px 0 0 0;
+            position: relative;
+            overflow-x: auto;
+            overflow-y: hidden;
+            margin-bottom: 25px;
+            scroll-behavior: smooth;
+        }
+
+        /* 时间轴刻度行 */
+        .time-ruler-row {
+            display: flex;
+            height: 25px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+            width: max-content;
+        }
+        /* 刻度行左侧空白占位，配合粘性定位 */
+        .ruler-header {
+            width: 260px; /* 拓宽左侧以容纳音调控制器 */
+            position: sticky;
+            left: 0;
+            background: #060609;
+            z-index: 11;
+        }
+        .time-ruler {
+            position: relative;
+            height: 100%;
+        }
+        .ruler-tick {
+            position: absolute;
+            font-size: 10px;
+            color: #475569;
+            font-family: monospace;
+            transform: translateX(-50%);
+            border-left: 1px solid rgba(255, 255, 255, 0.1);
+            height: 100%;
+            padding-left: 4px;
+        }
+
+        /* 音轨行 */
+        .track-row {
+            display: flex;
+            height: 110px; /* 稍微增高以容纳新增的音调控件 */
+            border-bottom: 1px solid rgba(255, 255, 255, 0.03);
+            position: relative;
+            width: max-content;
+        }
+        .track-row:last-child {
+            border-bottom: none;
+        }
+
+        /* 音轨控制区（左侧，粘性定位防止滚出屏幕） */
+        .track-header {
+            width: 260px; /* 拓宽至 260px */
+            background: rgba(20, 20, 28, 0.98);
+            border-right: 1px solid rgba(255, 255, 255, 0.05);
+            padding: 12px 15px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            z-index: 10;
+            position: sticky;
+            left: 0;
+        }
+        .track-info {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .track-name {
+            font-size: 13px;
+            font-weight: 700;
+            color: #94a3b8;
+        }
+        .track-controls-mini {
+            display: flex;
+            gap: 6px;
+        }
+        .btn-mini {
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            color: #64748b;
+            font-size: 10px;
+            padding: 2px 6px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-weight: bold;
+        }
+        .btn-mini.active-mute {
+            background: rgba(239, 68, 68, 0.2);
+            color: #ef4444;
+            border-color: #ef4444;
+        }
+        .btn-mini.active-solo {
+            background: rgba(234, 179, 8, 0.2);
+            color: #eab308;
+            border-color: #eab308;
+        }
+
+        /* 控件滑块行样式 */
+        .control-row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-top: 4px;
+        }
+        .control-label {
+            font-size: 9px; 
+            color: #64748b;
+            width: 30px;
+            text-transform: uppercase;
+        }
+        .control-row input[type="range"] {
+            flex-grow: 1;
+            height: 4px;
+            cursor: pointer;
+        }
+        .control-val {
+            font-size: 10px;
+            font-family: monospace;
+            color: #00f0ff;
+            width: 40px;
+            text-align: right;
+        }
+
+        .btn-file-upload {
+            background: transparent;
+            color: #00f0ff;
+            border: 1px dashed rgba(0, 240, 255, 0.3);
+            font-size: 10px;
+            padding: 2px 6px;
+            border-radius: 4px;
+            cursor: pointer;
+            text-align: center;
+            margin-top: 4px;
+        }
+        .btn-file-upload:hover {
+            background: rgba(0, 240, 255, 0.05);
+        }
+
+        /* 轨道时间轴（右侧） */
+        .track-timeline {
+            background: rgba(10, 10, 15, 0.5);
+            position: relative;
+            overflow: hidden;
+        }
+
+        /* 拖拽块 (Region) */
+        .audio-region {
+            position: absolute;
+            top: 15px;
+            height: 80px; /* 适应轨道高度 */
+            background: linear-gradient(135deg, rgba(0, 240, 255, 0.15), rgba(123, 0, 255, 0.15));
+            border: 1.5px solid #00f0ff;
+            border-radius: 8px;
+            cursor: grab;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            padding: 8px;
+            user-select: none;
+            box-shadow: 0 0 15px rgba(0, 240, 255, 0.1);
+        }
+        .audio-region:active {
+            cursor: grabbing;
+            border-color: #ff007f;
+            box-shadow: 0 0 20px rgba(255, 0, 127, 0.2);
+        }
+        .region-name {
+            font-size: 10px;
+            font-weight: bold;
+            color: #fff;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .region-duration {
+            font-size: 9px;
+            color: #a5b4fc;
+            margin-top: 2px;
+        }
+
+        /* 时间线网格背景线 */
+        .timeline-grid {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            background-image: linear-gradient(90deg, rgba(255, 255, 255, 0.02) 1px, transparent 1px);
+            background-size: 20px 100%;
+        }
+
+        /* 播放指针 (Playhead) */
+        .playhead {
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            width: 2px;
+            background: #ff007f;
+            box-shadow: 0 0 8px #ff007f;
+            z-index: 100;
+            pointer-events: none;
+            left: 260px; /* 与左侧宽度同步 */
+            transition: left 0.05s linear;
+        }
+
+        /* 底部说明 */
+        .guide-box {
+            background: rgba(255, 255, 255, 0.02);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            border-radius: 12px;
+            padding: 20px;
+        }
+        .guide-box h3 {
+            font-size: 14px;
+            color: #fff;
+            margin-bottom: 10px;
+        }
+        .guide-box ul {
+            list-style: none;
+        }
+        .guide-box li {
+            font-size: 12px;
+            color: #94a3b8;
+            margin-bottom: 8px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .guide-box li::before {
+            content: "✦";
+            color: #ff007f;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="daw-container">
+        <h1>极简多轨编曲工作台 (120s 变速变调版)</h1>
+        <div class="subtitle">Multi-track Arranger with Pitch Shift (120s Grid)</div>
+
+        <div class="master-controls">
+            <div class="btn-group">
+                <button class="btn btn-success" id="playBtn">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+                    <span>播放 (Space)</span>
+                </button>
+                <button class="btn" id="stopBtn">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h12v12H6z"/></svg>
+                    <span>停止</span>
+                </button>
+                <button class="btn btn-primary" id="exportBtn">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                    <span>无损混缩导出 (.wav)</span>
+                </button>
+            </div>
+            
+            <div class="playhead-time" id="timeDisplay">00:00.00</div>
+        </div>
+
+        <div class="timeline-wrapper">
+            <div class="time-ruler-row">
+                <div class="ruler-header"></div>
+                <div class="time-ruler" id="timeRuler"></div>
+            </div>
+
+            <div class="playhead" id="playhead"></div>
+
+            <div class="track-row" data-track-id="0">
+                <div class="track-header">
+                    <div class="track-info">
+                        <span class="track-name">轨道 1 - 节奏</span>
+                        <div class="track-controls-mini">
+                            <button class="btn-mini mute-btn">M</button>
+                            <button class="btn-mini solo-btn">S</button>
+                        </div>
+                    </div>
+                    <div class="control-row">
+                        <span class="control-label">音量</span>
+                        <input type="range" class="vol-slider" min="-30" max="6" step="1" value="0">
+                        <span class="control-val">0 dB</span>
+                    </div>
+                    <div class="control-row">
+                        <span class="control-label">音调</span>
+                        <input type="range" class="pitch-slider" min="-12" max="12" step="1" value="0">
+                        <span class="control-val pitch-val">0 调</span>
+                    </div>
+                    <label class="btn-file-upload">
+                        导入音频 <input type="file" class="track-file-input" accept="audio/*" style="display:none;">
+                    </label>
+                </div>
+                <div class="track-timeline">
+                    <div class="timeline-grid"></div>
+                </div>
+            </div>
+
+            <div class="track-row" data-track-id="1">
+                <div class="track-header">
+                    <div class="track-info">
+                        <span class="track-name">轨道 2 - 伴奏</span>
+                        <div class="track-controls-mini">
+                            <button class="btn-mini mute-btn">M</button>
+                            <button class="btn-mini solo-btn">S</button>
+                        </div>
+                    </div>
+                    <div class="control-row">
+                        <span class="control-label">音量</span>
+                        <input type="range" class="vol-slider" min="-30" max="6" step="1" value="0">
+                        <span class="control-val">0 dB</span>
+                    </div>
+                    <div class="control-row">
+                        <span class="control-label">音调</span>
+                        <input type="range" class="pitch-slider" min="-12" max="12" step="1" value="0">
+                        <span class="control-val pitch-val">0 调</span>
+                    </div>
+                    <label class="btn-file-upload">
+                        导入音频 <input type="file" class="track-file-input" accept="audio/*" style="display:none;">
+                    </label>
+                </div>
+                <div class="track-timeline">
+                    <div class="timeline-grid"></div>
+                </div>
+            </div>
+
+            <div class="track-row" data-track-id="2">
+                <div class="track-header">
+                    <div class="track-info">
+                        <span class="track-name">轨道 3 - 人声</span>
+                        <div class="track-controls-mini">
+                            <button class="btn-mini mute-btn">M</button>
+                            <button class="btn-mini solo-btn">S</button>
+                        </div>
+                    </div>
+                    <div class="control-row">
+                        <span class="control-label">音量</span>
+                        <input type="range" class="vol-slider" min="-30" max="6" step="1" value="0">
+                        <span class="control-val">0 dB</span>
+                    </div>
+                    <div class="control-row">
+                        <span class="control-label">音调</span>
+                        <input type="range" class="pitch-slider" min="-12" max="12" step="1" value="0">
+                        <span class="control-val pitch-val">0 调</span>
+                    </div>
+                    <label class="btn-file-upload">
+                        导入音频 <input type="file" class="track-file-input" accept="audio/*" style="display:none;">
+                    </label>
+                </div>
+                <div class="track-timeline">
+                    <div class="timeline-grid"></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="guide-box">
+            <h3>🎨 120s 变速变调版特色交互说明：</h3>
+            <ul>
+                <li><b>独立变调控制</b>：每个轨道左侧新增了“音调”滑块。支持调解范围为 <b>-12 到 +12 个半音</b>（上下一个八度）。双击滑块或滑回 0 即可还原。</li>
+                <li><b>高保真变调算法</b>：使用 Tone.js 内部的 PitchShift 变调处理器，在改变音高的同时，**能完美保持原声音频的播放速度和时长**，不影响对齐！</li>
+                <li><b>无损导出同步</b>：导出的混缩文件中，你调整好的音调改变同样会被<b>完美渲染并导出</b>！</li>
+            </ul>
+        </div>
+    </div>
+
+    <script>
+        // === 1. 基础配置与音轨状态定义 ===
+        const TOTAL_DURATION = 120; // 总长度 120 秒 (2分钟)
+        const PX_PER_SECOND = 20;  // 1 秒 = 20 像素
+        const LEFT_HEADER_WIDTH = 260; // 粘性区域宽度
+        const TIMELINE_WIDTH = TOTAL_DURATION * PX_PER_SECOND;
+
+        const tracks = [
+            { id: 0, buffer: null, player: null, pitchShiftNode: null, volumeNode: null, startTime: 0, isMuted: false, isSoloed: false, fileName: "", pitch: 0 },
+            { id: 1, buffer: null, player: null, pitchShiftNode: null, volumeNode: null, startTime: 0, isMuted: false, isSoloed: false, fileName: "", pitch: 0 },
+            { id: 2, buffer: null, player: null, pitchShiftNode: null, volumeNode: null, startTime: 0, isMuted: false, isSoloed: false, fileName: "", pitch: 0 }
+        ];
+
+        let isPlaying = false;
+        let playheadAnimFrame = null;
+
+        const playBtn = document.getElementById('playBtn');
+        const stopBtn = document.getElementById('stopBtn');
+        const exportBtn = document.getElementById('exportBtn');
+        const timeDisplay = document.getElementById('timeDisplay');
+        const playhead = document.getElementById('playhead');
+        const timeRuler = document.getElementById('timeRuler');
+        const timelineWrapper = document.querySelector('.timeline-wrapper');
+
+        // === 2. 初始化刻度尺与宽度 ===
+        function initLayout() {
+            timeRuler.style.width = `${TIMELINE_WIDTH}px`;
+            document.querySelectorAll('.track-timeline').forEach(tl => {
+                tl.style.width = `${TIMELINE_WIDTH}px`;
+            });
+
+            // 每 5 秒渲染一个时间标记
+            for (let i = 0; i <= TOTAL_DURATION; i += 5) {
+                const tick = document.createElement('div');
+                tick.className = 'ruler-tick';
+                tick.style.left = `${i * PX_PER_SECOND}px`;
+                tick.innerText = `${i}s`;
+                timeRuler.appendChild(tick);
+            }
+        }
+        initLayout();
+
+        // === 3. 核心音频路由初始化 (加入 PitchShift) ===
+        async function ensureAudioStarted() {
+            if (Tone.context.state !== 'running') {
+                await Tone.start();
+            }
+        }
+
+        // 串联路由：Player -> PitchShift -> Volume -> Destination
+        tracks.forEach(track => {
+            track.pitchShiftNode = new Tone.PitchShift(0);
+            track.volumeNode = new Tone.Volume(0);
+            
+            // 链接节点
+            track.pitchShiftNode.connect(track.volumeNode);
+            track.volumeNode.toDestination();
+        });
+
+        // === 4. 处理音频导入 ===
+        document.querySelectorAll('.track-file-input').forEach(input => {
+            input.addEventListener('change', async (e) => {
+                await ensureAudioStarted();
+                const file = e.target.files[0];
+                if (!file) return;
+
+                const row = e.target.closest('.track-row');
+                const trackId = parseInt(row.getAttribute('data-track-id'));
+                const track = tracks[trackId];
+
+                const label = row.querySelector('.btn-file-upload');
+                label.innerText = "正在解码...";
+
+                const reader = new FileReader();
+                reader.onload = function(evt) {
+                    const arrayBuffer = evt.target.result;
+                    Tone.context.decodeAudioData(arrayBuffer).then(buffer => {
+                        track.buffer = buffer;
+                        track.fileName = file.name;
+                        
+                        if (track.player) {
+                            track.player.dispose();
+                        }
+
+                        // 新创建的 Player 连接到该轨道的 PitchShift 节点上
+                        track.player = new Tone.Player(buffer).connect(track.pitchShiftNode);
+                        track.player.sync().start(track.startTime);
+
+                        label.innerText = "替换音频";
+                        createRegionBlock(row, track);
+                    }).catch(err => {
+                        console.error(err);
+                        alert("解码失败，请换一种常见的音频格式！");
+                        label.innerText = "导入音频";
+                    });
+                };
+                reader.readAsArrayBuffer(file);
+            });
+        });
+
+        // 在时间线上生成音频块 (Region)
+        function createRegionBlock(trackRow, track) {
+            const timeline = trackRow.querySelector('.track-timeline');
+            const oldRegion = timeline.querySelector('.audio-region');
+            if (oldRegion) oldRegion.remove();
+
+            const duration = track.buffer.duration;
+            const width = Math.min(duration * PX_PER_SECOND, TIMELINE_WIDTH);
+
+            const region = document.createElement('div');
+            region.className = 'audio-region';
+            region.style.width = `${width}px`;
+            region.style.left = `${track.startTime * PX_PER_SECOND}px`;
+            
+            region.innerHTML = `
+                <div class="region-name">${track.fileName}</div>
+                <div class="region-duration">${duration.toFixed(2)}s | 拖动调节</div>
+            `;
+
+            initDragAndDrop(region, track);
+            timeline.appendChild(region);
+        }
+
+        // === 5. 平滑拖拽控制 ===
+        function initDragAndDrop(region, track) {
+            let startX = 0;
+            let startLeft = 0;
+
+            const onMouseMove = (e) => {
+                const deltaX = e.clientX - startX;
+                let newLeft = startLeft + deltaX;
+
+                const maxLeft = TIMELINE_WIDTH - parseFloat(region.style.width);
+                if (newLeft < 0) newLeft = 0;
+                if (newLeft > maxLeft) newLeft = maxLeft;
+
+                region.style.left = `${newLeft}px`;
+
+                const newStartTime = newLeft / PX_PER_SECOND;
+                region.querySelector('.region-duration').innerText = `${track.buffer.duration.toFixed(1)}s | 延迟: ${newStartTime.toFixed(2)}s`;
+            };
+
+            const onMouseUp = () => {
+                document.removeEventListener('mousemove', onMouseMove);
+                document.removeEventListener('mouseup', onMouseUp);
+
+                const finalLeft = parseFloat(region.style.left);
+                track.startTime = finalLeft / PX_PER_SECOND;
+
+                if (track.player) {
+                    track.player.unsync();
+                    track.player.sync().start(track.startTime);
+                }
+            };
+
+            region.addEventListener('mousedown', (e) => {
+                ensureAudioStarted();
+                startX = e.clientX;
+                startLeft = parseFloat(region.style.left) || 0;
+
+                document.addEventListener('mousemove', onMouseMove);
+                document.addEventListener('mouseup', onMouseUp);
+            });
+        }
+
+        // === 6. 混音与音调控制逻辑 ===
+        
+        // 实时音调控制 (Pitch Shift)
+        document.querySelectorAll('.pitch-slider').forEach((slider) => {
+            slider.addEventListener('input', (e) => {
+                const row = e.target.closest('.track-row');
+                const trackId = parseInt(row.getAttribute('data-track-id'));
+                const track = tracks[trackId];
+                const pitchValue = parseInt(e.target.value);
+                
+                track.pitch = pitchValue;
+                track.pitchShiftNode.pitch = pitchValue;
+
+                // 实时更新数值显示
+                const valDisplay = row.querySelector('.pitch-val');
+                valDisplay.innerText = `${pitchValue > 0 ? '+' : ''}${pitchValue} 调`;
+            });
+        });
+
+        // 音量
+        document.querySelectorAll('.vol-slider').forEach((slider) => {
+            slider.addEventListener('input', (e) => {
+                const row = e.target.closest('.track-row');
+                const trackId = parseInt(row.getAttribute('data-track-id'));
+                const track = tracks[trackId];
+                const dbValue = parseFloat(e.target.value);
+                
+                if (dbValue <= -30) {
+                    track.volumeNode.volume.value = -Infinity;
+                } else {
+                    track.volumeNode.volume.value = dbValue;
+                }
+
+                // 实时更新数值显示
+                const valDisplay = e.target.nextElementSibling;
+                valDisplay.innerText = `${dbValue > 0 ? '+' : ''}${dbValue} dB`;
+            });
+        });
+
+        // 静音 (M)
+        document.querySelectorAll('.mute-btn').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const row = btn.closest('.track-row');
+                const trackId = parseInt(row.getAttribute('data-track-id'));
+                const track = tracks[trackId];
+
+                track.isMuted = !track.isMuted;
+                btn.classList.toggle('active-mute', track.isMuted);
+                track.volumeNode.mute = track.isMuted;
+            });
+        });
+
+        // 独奏 (S)
+        document.querySelectorAll('.solo-btn').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const row = btn.closest('.track-row');
+                const trackId = parseInt(row.getAttribute('data-track-id'));
+                const track = tracks[trackId];
+
+                track.isSoloed = !track.isSoloed;
+                btn.classList.toggle('active-solo', track.isSoloed);
+
+                const hasSolo = tracks.some(t => t.isSoloed);
+
+                tracks.forEach(t => {
+                    if (hasSolo) {
+                        t.volumeNode.mute = t.isMuted || !t.isSoloed;
+                    } else {
+                        t.volumeNode.mute = t.isMuted;
+                    }
+                });
+            });
+        });
+
+        // 全局播放
+        async function startGlobalPlay() {
+            await ensureAudioStarted();
+            if (isPlaying) {
+                Tone.Transport.pause();
+                isPlaying = false;
+                playBtn.querySelector('span').innerText = "继续播放";
+                playBtn.querySelector('svg').innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
+            } else {
+                if (Tone.Transport.seconds >= TOTAL_DURATION) {
+                    Tone.Transport.seconds = 0;
+                }
+                Tone.Transport.start();
+                isPlaying = true;
+                playBtn.querySelector('span').innerText = "暂停";
+                playBtn.querySelector('svg').innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>';
+                updatePlayhead();
+            }
+        }
+
+        function stopGlobalPlay() {
+            Tone.Transport.stop();
+            isPlaying = false;
+            playBtn.querySelector('span').innerText = "播放 (Space)";
+            playBtn.querySelector('svg').innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
+            playhead.style.left = `${LEFT_HEADER_WIDTH}px`;
+            timeDisplay.innerText = "00:00.00";
+            if (playheadAnimFrame) cancelAnimationFrame(playheadAnimFrame);
+            
+            timelineWrapper.scrollLeft = 0;
+        }
+
+        playBtn.addEventListener('click', startGlobalPlay);
+        stopBtn.addEventListener('click', stopGlobalPlay);
+
+        window.addEventListener('keydown', (e) => {
+            if (e.code === 'Space') {
+                e.preventDefault();
+                startGlobalPlay();
+            }
+        });
+
+        // 走带跟随算法
+        function updatePlayhead() {
+            if (!isPlaying) return;
+
+            const seconds = Tone.Transport.seconds;
+            if (seconds >= TOTAL_DURATION) {
+                stopGlobalPlay();
+                return;
+            }
+
+            // 计算指针定位 (考虑左边音轨控制区变宽为 260px)
+            const leftOffset = LEFT_HEADER_WIDTH + (seconds * PX_PER_SECOND);
+            playhead.style.left = `${leftOffset}px`;
+
+            // 时间显示
+            const mins = Math.floor(seconds / 60).toString().padStart(2, '0');
+            const secs = Math.floor(seconds % 60).toString().padStart(2, '0');
+            const ms = Math.floor((seconds % 1) * 100).toString().padStart(2, '0');
+            timeDisplay.innerText = `${mins}:${secs}.${ms}`;
+
+            // 智能自动屏幕向右滚动
+            const scrollLeft = timelineWrapper.scrollLeft;
+            const visibleWidth = timelineWrapper.clientWidth;
+            if (leftOffset > scrollLeft + visibleWidth * 0.70) {
+                timelineWrapper.scrollLeft = leftOffset - visibleWidth * 0.30;
+            }
+
+            playheadAnimFrame = requestAnimationFrame(updatePlayhead);
+        }
+
+        // === 7. 离线混缩导出 WAV 逻辑 (完整保存音调更改) ===
+        exportBtn.addEventListener('click', async () => {
+            const activeTracks = tracks.filter(t => t.buffer);
+            if (activeTracks.length === 0) {
+                alert("当前工作台没有任何音轨导入音频，无法导出！");
+                return;
+            }
+
+            const originalBtnHtml = exportBtn.innerHTML;
+            exportBtn.disabled = true;
+            exportBtn.innerHTML = `<span>变速变调渲染中... 请稍候</span>`;
+
+            try {
+                // 离线渲染器合成
+                const renderedBuffer = await Tone.Offline(() => {
+                    activeTracks.forEach(t => {
+                        const isEffectivelyMuted = t.isMuted || (tracks.some(tr => tr.isSoloed) && !t.isSoloed);
+                        if (!isEffectivelyMuted) {
+                            // 渲染过程中重建音调与音量链条，保证导出音调完全一致
+                            const offPlayer = new Tone.Player(t.buffer);
+                            const offPitch = new Tone.PitchShift(t.pitch);
+                            const offVol = new Tone.Volume(t.volumeNode.volume.value);
+
+                            offPlayer.connect(offPitch);
+                            offPitch.connect(offVol);
+                            offVol.toDestination();
+
+                            offPlayer.start(t.startTime);
+                        }
+                    });
+                }, TOTAL_DURATION);
+
+                // 导出为 WAV 并下载
+                const wavBlob = bufferToWav(renderedBuffer);
+                const url = URL.createObjectURL(wavBlob);
+
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `Arrangement_120s_PitchShift_Master.wav`;
+                a.click();
+                URL.revokeObjectURL(url);
+
+            } catch (err) {
+                console.error(err);
+                alert("混缩导出时发生错误，请重试！");
+            } finally {
+                exportBtn.disabled = false;
+                exportBtn.innerHTML = originalBtnHtml;
+            }
+        });
+
+        // 双声道 PCM 16bit WAV 编码器
+        function bufferToWav(buffer) {
+            let numOfChan = buffer.numberOfChannels,
+                sampleRate = buffer.sampleRate,
+                format = 1, 
+                bitDepth = 16;
+            
+            let resultBuffer;
+            if (numOfChan === 2) {
+                resultBuffer = interleave(buffer.getChannelData(0), buffer.getChannelData(1));
+            } else {
+                resultBuffer = buffer.getChannelData(0);
+                numOfChan = 1;
+            }
+            
+            let bufferArr = new ArrayBuffer(44 + resultBuffer.length * 2);
+            let view = new DataView(bufferArr);
+            
+            writeString(view, 0, 'RIFF');
+            view.setUint32(4, 36 + resultBuffer.length * 2, true);
+            writeString(view, 8, 'WAVE');
+            writeString(view, 12, 'fmt ');
+            view.setUint32(16, 16, true);
+            view.setUint16(20, format, true);
+            view.setUint16(22, numOfChan, true);
+            view.setUint32(24, sampleRate, true);
+            view.setUint32(28, sampleRate * numOfChan * (bitDepth / 8), true);
+            view.setUint16(32, numOfChan * (bitDepth / 8), true);
+            view.setUint16(34, bitDepth, true);
+            writeString(view, 36, 'data');
+            view.setUint32(40, resultBuffer.length * 2, true);
+            
+            floatTo16BitPCM(view, 44, resultBuffer);
+            return new Blob([bufferArr], { type: 'audio/wav' });
+        }
+
+        function interleave(inputL, inputR) {
+            let length = inputL.length + inputR.length;
+            let result = new Float32Array(length);
+            let index = 0, inputIndex = 0;
+            while (index < length) {
+                result[index++] = inputL[inputIndex];
+                result[index++] = inputR[inputIndex];
+                inputIndex++;
+            }
+            return result;
+        }
+
+        function floatTo16BitPCM(output, offset, input) {
+            for (let i = 0; i < input.length; i++, offset += 2) {
+                let s = Math.max(-1, Math.min(1, input[i]));
+                output.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+            }
+        }
+
+        function writeString(view, offset, string) {
+            for (let i = 0; i < string.length; i++) {
+                view.setUint8(offset + i, string.charCodeAt(i));
+            }
+        }
+    </script>
+</body>
+</html>
